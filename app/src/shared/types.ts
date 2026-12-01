@@ -44,6 +44,8 @@ export interface Info {
   controls: Record<string, CameraControl>;
   output: string | null;
   outputName: string | null;
+  /** recommended value of every setting, for this webcam */
+  recommended: Config;
 }
 
 export type ErrorCode =
@@ -67,6 +69,8 @@ export type EngineMessage =
   | { type: "config"; config: Config }
   | ({ type: "info" } & Info)
   | ({ type: "status" } & Status);
+
+export type ResetSection = "blur" | "framing" | "image" | "general" | "all";
 
 export const THEMES = ["system", "light", "dark"] as const;
 export type ThemePref = (typeof THEMES)[number];
@@ -104,7 +108,7 @@ export interface Boot {
 
 export type EngineCommand =
   | { type: "set"; patch: ConfigPatch }
-  | { type: "reset" }
+  | { type: "reset"; section: ResetSection }
   | { type: "refresh" }
   | { type: "quit" };
 

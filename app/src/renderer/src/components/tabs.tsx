@@ -7,17 +7,6 @@ import {
   isThemePref,
   type ThemePref,
 } from "../../../shared/types";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -29,17 +18,21 @@ import {
 } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { fmt, num, percent, t } from "@/lib/i18n";
-import { Hint, Section, SliderRow, SwitchRow } from "./settings";
+import { ConfirmButton, Hint, RecommendedButton, Section, SliderRow, SwitchRow } from "./settings";
 
 interface TabProps {
   config: Config;
   set: (patch: ConfigPatch) => void;
+  /** recommended values (null until the engine reports them) */
+  rec: Config | null;
+  /** puts this tab's settings back to the recommended values */
+  reset: () => void;
 }
 
 const secs = (v: number) => fmt(t.seconds, { v: num(v, 2) });
 const times = (digits: number) => (v: number) => `${num(v, digits)}x`;
 
-export function BlurTab({ config, set }: TabProps) {
+export function BlurTab({ config, set, rec, reset }: TabProps) {
   return (
     <div className="flex flex-col gap-8">
       <Section>
@@ -52,6 +45,7 @@ export function BlurTab({ config, set }: TabProps) {
           label={t.blurStrength}
           hint={t.blurStrengthHint}
           value={config.blur_strength}
+          recommended={rec?.blur_strength}
           min={1}
           max={20}
           step={1}
@@ -72,6 +66,7 @@ export function BlurTab({ config, set }: TabProps) {
           label={t.minFace}
           hint={t.minFaceHint}
           value={config.min_face_height}
+          recommended={rec?.min_face_height}
           min={0.05}
           max={0.3}
           step={0.01}
@@ -79,11 +74,12 @@ export function BlurTab({ config, set }: TabProps) {
           onChange={(min_face_height) => set({ min_face_height })}
         />
       </Section>
+      <RecommendedButton onConfirm={reset} />
     </div>
   );
 }
 
-export function FramingTab({ config, set }: TabProps) {
+export function FramingTab({ config, set, rec, reset }: TabProps) {
   const off = !config.framing;
   return (
     <div className="flex flex-col gap-8">
@@ -97,6 +93,7 @@ export function FramingTab({ config, set }: TabProps) {
           label={t.faceSize}
           hint={t.faceSizeHint}
           value={config.face_size}
+          recommended={rec?.face_size}
           min={0.15}
           max={0.55}
           step={0.01}
@@ -108,6 +105,7 @@ export function FramingTab({ config, set }: TabProps) {
           label={t.facePosition}
           hint={t.facePositionHint}
           value={config.face_position}
+          recommended={rec?.face_position}
           min={0.25}
           max={0.6}
           step={0.01}
@@ -121,6 +119,7 @@ export function FramingTab({ config, set }: TabProps) {
           label={t.followTime}
           hint={t.followTimeHint}
           value={config.follow_time}
+          recommended={rec?.follow_time}
           min={0.06}
           max={1}
           step={0.02}
@@ -132,6 +131,7 @@ export function FramingTab({ config, set }: TabProps) {
         <SliderRow
           label={t.zoomTime}
           value={config.zoom_time}
+          recommended={rec?.zoom_time}
           min={0.1}
           max={1.5}
           step={0.05}
@@ -144,6 +144,7 @@ export function FramingTab({ config, set }: TabProps) {
           label={t.lostHold}
           hint={t.lostHoldHint}
           value={config.lost_face_hold}
+          recommended={rec?.lost_face_hold}
           min={0}
           max={5}
           step={0.25}
@@ -157,6 +158,7 @@ export function FramingTab({ config, set }: TabProps) {
           label={t.deadzone}
           hint={t.deadzoneHint}
           value={config.deadzone}
+          recommended={rec?.deadzone}
           min={0}
           max={0.15}
           step={0.01}
@@ -167,6 +169,7 @@ export function FramingTab({ config, set }: TabProps) {
         <SliderRow
           label={t.zoomDeadzone}
           value={config.zoom_deadzone}
+          recommended={rec?.zoom_deadzone}
           min={0}
           max={0.3}
           step={0.01}
@@ -180,6 +183,7 @@ export function FramingTab({ config, set }: TabProps) {
           label={t.minZoom}
           hint={t.minZoomHint}
           value={config.min_zoom}
+          recommended={rec?.min_zoom}
           min={1}
           max={2}
           step={0.05}
@@ -192,6 +196,7 @@ export function FramingTab({ config, set }: TabProps) {
         <SliderRow
           label={t.maxZoom}
           value={config.max_zoom}
+          recommended={rec?.max_zoom}
           min={1.2}
           max={4}
           step={0.1}
@@ -202,6 +207,7 @@ export function FramingTab({ config, set }: TabProps) {
           }
         />
       </Section>
+      <RecommendedButton onConfirm={reset} />
     </div>
   );
 }
@@ -215,7 +221,7 @@ const IMAGE_CONTROLS: { name: string; label: () => string; hint?: () => string }
   { name: "sharpness", label: () => t.sharpness },
 ];
 
-export function ImageTab({ config, set, info }: TabProps & { info: Info | null }) {
+export function ImageTab({ config, set, rec, reset, info }: TabProps & { info: Info | null }) {
   const controls = info?.controls ?? {};
   const values = config.camera_controls;
   const wb = controls.white_balance_automatic;
@@ -268,6 +274,7 @@ export function ImageTab({ config, set, info }: TabProps & { info: Info | null }
               label={label()}
               hint={hint?.()}
               value={valueOf(name, control)}
+              recommended={rec?.camera_controls[name]}
               min={control.min ?? 0}
               max={control.max ?? 255}
               step={Math.max(1, control.step ?? 1)}
@@ -282,6 +289,7 @@ export function ImageTab({ config, set, info }: TabProps & { info: Info | null }
         <RotateCcw />
         {t.cameraDefaults}
       </Button>
+      <RecommendedButton onConfirm={reset} />
     </div>
   );
 }
@@ -292,12 +300,11 @@ interface GeneralTabProps extends TabProps {
   setAutostart: (enabled: boolean) => void;
   theme: ThemePref;
   setTheme: (theme: ThemePref) => void;
-  reset: () => void;
   quit: () => void;
 }
 
 export function GeneralTab(props: GeneralTabProps) {
-  const { config, set, info, autostart, setAutostart, theme, setTheme, reset, quit } = props;
+  const { config, set, reset, info, autostart, setAutostart, theme, setTheme, quit } = props;
   const quality = config.output_height >= 1080 ? "1080" : "720";
 
   return (
@@ -378,27 +385,6 @@ export function GeneralTab(props: GeneralTabProps) {
         </div>
       </Section>
 
-      <Section title={t.sectionSettings}>
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button variant="outline" className="self-start">
-              <RotateCcw />
-              {t.resetAll}
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t.resetTitle}</AlertDialogTitle>
-              <AlertDialogDescription>{t.resetBody}</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{t.cancel}</AlertDialogCancel>
-              <AlertDialogAction onClick={reset}>{t.reset}</AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      </Section>
-
       <Section title={t.sectionApp}>
         <Hint>{t.closeHint}</Hint>
         <Button variant="outline" className="self-start" onClick={quit}>
@@ -406,6 +392,15 @@ export function GeneralTab(props: GeneralTabProps) {
           {t.quit}
         </Button>
       </Section>
+      <div className="border-t pt-6">
+        <ConfirmButton
+          label={t.resetAll}
+          title={t.resetTitle}
+          body={t.resetBody}
+          action={t.reset}
+          onConfirm={reset}
+        />
+      </div>
     </div>
   );
 }

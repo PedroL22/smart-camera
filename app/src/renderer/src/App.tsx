@@ -1,6 +1,6 @@
 import { Camera, ScanFace, Video } from "lucide-react";
 import { useState } from "react";
-import type { ThemePref } from "../../shared/types";
+import type { ResetSection, ThemePref } from "../../shared/types";
 import { Preview } from "@/components/preview";
 import { BlurTab, FramingTab, GeneralTab, ImageTab } from "@/components/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +25,12 @@ export function App() {
   const setTheme = (next: ThemePref) => {
     setThemeState(next);
     api.setTheme(next);
+  };
+
+  const rec = info?.recommended ?? null;
+  const reset = (section: ResetSection) => {
+    api.send({ type: "reset", section });
+    if (section === "all") setTheme("system");
   };
 
   const subtitle = !engineAlive
@@ -120,21 +126,50 @@ export function App() {
             </TabsList>
             {(
               [
-                ["blur", <BlurTab key="blur" config={config} set={engine.set} />],
-                ["framing", <FramingTab key="framing" config={config} set={engine.set} />],
-                ["image", <ImageTab key="image" config={config} set={engine.set} info={info} />],
+                [
+                  "blur",
+                  <BlurTab
+                    key="blur"
+                    config={config}
+                    set={engine.set}
+                    rec={rec}
+                    reset={() => reset("blur")}
+                  />,
+                ],
+                [
+                  "framing",
+                  <FramingTab
+                    key="framing"
+                    config={config}
+                    set={engine.set}
+                    rec={rec}
+                    reset={() => reset("framing")}
+                  />,
+                ],
+                [
+                  "image",
+                  <ImageTab
+                    key="image"
+                    config={config}
+                    set={engine.set}
+                    rec={rec}
+                    reset={() => reset("image")}
+                    info={info}
+                  />,
+                ],
                 [
                   "general",
                   <GeneralTab
                     key="general"
                     config={config}
                     set={engine.set}
+                    rec={rec}
+                    reset={() => reset("all")}
                     info={info}
                     autostart={engine.autostart}
                     setAutostart={(on) => void engine.setAutostart(on)}
                     theme={theme}
                     setTheme={setTheme}
-                    reset={() => api.send({ type: "reset" })}
                     quit={() => api.quit()}
                   />,
                 ],

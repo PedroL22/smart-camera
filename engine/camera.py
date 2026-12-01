@@ -70,6 +70,37 @@ DEFAULTS = {
 }
 
 
+# Settings each UI tab resets to the recommended values (the defaults above).
+SECTIONS = {
+    "blur": ("blur", "blur_strength", "only_main_person", "min_face_height"),
+    "framing": (
+        "framing",
+        "face_size",
+        "face_position",
+        "follow_time",
+        "zoom_time",
+        "lost_face_hold",
+        "deadzone",
+        "zoom_deadzone",
+        "min_zoom",
+        "max_zoom",
+    ),
+    "image": ("camera_controls",),
+    "general": ("camera", "output_width", "output_height"),
+}
+
+
+def recommended_controls(controls_info):
+    """Recommended image controls for a webcam: the tuned defaults above, for the
+    controls this webcam has, clamped to its range."""
+    out = {}
+    for name, value in DEFAULTS["camera_controls"].items():
+        info = controls_info.get(name)
+        if info is not None:
+            out[name] = min(max(value, info.get("min", value)), info.get("max", value))
+    return out
+
+
 class EngineError(RuntimeError):
     """An error with a stable code the UI translates."""
 

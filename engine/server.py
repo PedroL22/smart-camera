@@ -1,7 +1,8 @@
 """Bridge between the Electron app and the camera engine.
 
 Protocol: one JSON message per line.
-  stdin:  {"type": "set", "patch": {...}} | {"type": "reset"} | {"type": "refresh"} | {"type": "quit"}
+  stdin:  {"type": "set", "patch": {...}} | {"type": "reset", "section": "blur"|...|"all"}
+          | {"type": "refresh"} | {"type": "quit"}
   stdout: {"type": "config" | "info" | "status", ...}
 Everything else the process prints (logs, ffmpeg, ONNX Runtime) goes to stderr.
 """
@@ -43,11 +44,20 @@ class Server:
     def send_config(self):
         emit({"type": "config", "config": self.cfg})
 
-    def send_info(self):
+    def camera_controls_info(self):
         try:
-            controls = camera.camera_controls_info(camera.find_camera(self.cfg))
+            return camera.camera_controls_info(camera.find_camera(self.cfg))
         except camera.EngineError:
-            controls = {}
+            return {}
+
+    def recommended(self, controls):
+        rec = copy.deepcopy(camera.DEFAULTS)
+        if controls:
+            rec["camera_controls"] = camera.recommended_controls(controls)
+        return rec
+
+    def send_info(self):
+        controls = self.camera_controls_info()
         try:
             output = camera.find_output(self.cfg)
         except camera.EngineError:
@@ -59,6 +69,7 @@ class Server:
                 "controls": controls,
                 "output": output,
                 "outputName": camera.output_name(output),
+                "recommended": self.recommended(controls),
             }
         )
 
@@ -117,15 +128,18 @@ class Server:
                 self.background(self.apply_enabled)
             self.send_config()
         elif kind == "reset":
-            enabled = self.cfg["enabled"]
+            section = msg.get("section", "all")
+            keys = [k for name, ks in camera.SECTIONS.items() if section in (name, "all") for k in ks]
+            rec = self.recommended(self.camera_controls_info() if "camera_controls" in keys else {})
             old = {k: self.cfg[k] for k in RESTART_KEYS}
-            self.cfg.clear()
-            self.cfg.update(copy.deepcopy(camera.DEFAULTS))
-            self.cfg["enabled"] = enabled
+            for k in keys:
+                self.cfg[k] = copy.deepcopy(rec[k])
             self.save_at = time.monotonic()
-            self.engine.set_controls()
+            if "camera_controls" in keys:
+                self.engine.set_controls()
             if old != {k: self.cfg[k] for k in RESTART_KEYS}:
                 self.background(self.restart)
+                self.background(self.send_info)
             self.send_config()
         elif kind == "refresh":
             self.send_config()
