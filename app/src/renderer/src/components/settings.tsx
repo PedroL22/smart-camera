@@ -1,4 +1,4 @@
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, Undo2 } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import {
   AlertDialog,
@@ -18,13 +18,42 @@ import { Switch } from "@/components/ui/switch";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-export function Section({ title, children }: { title?: string; children: ReactNode }) {
+/**
+ * The small arrow shown next to a setting that differs from its recommended value.
+ * Clicking it puts just that setting back.
+ */
+export function ResetArrow({ hint, onReset }: { hint?: string; onReset: () => void }) {
+  const label = hint ? `${t.resetToRecommended} (${hint})` : t.resetToRecommended;
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      onClick={onReset}
+      className="inline-grid size-5 shrink-0 cursor-pointer place-items-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      <Undo2 className="size-3.5" />
+    </button>
+  );
+}
+
+interface SectionProps {
+  title?: string;
+  /** shows the reset arrow next to the title */
+  onReset?: () => void;
+  children: ReactNode;
+}
+
+export function Section({ title, onReset, children }: SectionProps) {
   return (
     <section className="flex flex-col gap-5">
       {title && (
-        <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-          {title}
-        </h3>
+        <div className="flex h-5 items-center gap-1.5">
+          <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+            {title}
+          </h3>
+          {onReset && <ResetArrow onReset={onReset} />}
+        </div>
       )}
       {children}
     </section>
@@ -39,18 +68,25 @@ interface SwitchRowProps {
   label: string;
   hint?: string;
   checked: boolean;
+  /** shows the reset arrow while the switch differs from this */
+  recommended?: boolean;
   disabled?: boolean;
   onCheckedChange: (checked: boolean) => void;
 }
 
-export function SwitchRow({ label, hint, checked, disabled, onCheckedChange }: SwitchRowProps) {
+export function SwitchRow(props: SwitchRowProps) {
+  const { label, hint, checked, recommended, disabled, onCheckedChange } = props;
   const id = useId();
+  const changed = recommended !== undefined && checked !== recommended;
   return (
     <div className={cn("flex items-start justify-between gap-4", disabled && "opacity-50")}>
       <div className="flex flex-col gap-1">
-        <Label htmlFor={id} className="text-sm leading-snug">
-          {label}
-        </Label>
+        <div className="flex min-h-5 items-center gap-1.5">
+          <Label htmlFor={id} className="text-sm leading-snug">
+            {label}
+          </Label>
+          {changed && !disabled && <ResetArrow onReset={() => onCheckedChange(recommended)} />}
+        </div>
         {hint && <Hint>{hint}</Hint>}
       </div>
       <Switch
@@ -89,13 +125,19 @@ export function SliderRow(props: SliderRowProps) {
   const shown = dragging ?? value;
   const toSlider = (v: number) => (invert ? min + max - v : v);
   const round = (v: number) => Math.round(v / step) * step;
+  const changed = recommended !== undefined && Math.abs(value - recommended) > step / 2;
 
   return (
     <div className={cn("flex flex-col gap-2.5", disabled && "opacity-50")}>
-      <div className="flex items-baseline justify-between gap-4">
-        <Label htmlFor={id} className="text-sm">
-          {label}
-        </Label>
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex min-h-5 items-center gap-1.5">
+          <Label htmlFor={id} className="text-sm">
+            {label}
+          </Label>
+          {changed && !disabled && (
+            <ResetArrow hint={format(recommended)} onReset={() => onChange(recommended)} />
+          )}
+        </div>
         <span className="text-sm text-muted-foreground tabular-nums">{format(shown)}</span>
       </div>
       <div className="relative">

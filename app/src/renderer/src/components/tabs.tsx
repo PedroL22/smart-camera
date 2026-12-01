@@ -18,7 +18,15 @@ import {
 } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { fmt, num, percent, t } from "@/lib/i18n";
-import { ConfirmButton, Hint, RecommendedButton, Section, SliderRow, SwitchRow } from "./settings";
+import {
+  ConfirmButton,
+  Hint,
+  RecommendedButton,
+  ResetArrow,
+  Section,
+  SliderRow,
+  SwitchRow,
+} from "./settings";
 
 interface TabProps {
   config: Config;
@@ -39,6 +47,7 @@ export function BlurTab({ config, set, rec, reset }: TabProps) {
         <SwitchRow
           label={t.blurEnable}
           checked={config.blur}
+          recommended={rec?.blur}
           onCheckedChange={(blur) => set({ blur })}
         />
         <SliderRow
@@ -59,6 +68,7 @@ export function BlurTab({ config, set, rec, reset }: TabProps) {
           label={t.onlyMain}
           hint={t.onlyMainHint}
           checked={config.only_main_person}
+          recommended={rec?.only_main_person}
           disabled={!config.blur}
           onCheckedChange={(only_main_person) => set({ only_main_person })}
         />
@@ -87,6 +97,7 @@ export function FramingTab({ config, set, rec, reset }: TabProps) {
         <SwitchRow
           label={t.framingEnable}
           checked={config.framing}
+          recommended={rec?.framing}
           onCheckedChange={(framing) => set({ framing })}
         />
         <SliderRow
@@ -247,6 +258,7 @@ export function ImageTab({ config, set, rec, reset, info }: TabProps & { info: I
       label={t.mirror}
       hint={t.mirrorHint}
       checked={config.mirror}
+      recommended={rec?.mirror}
       onCheckedChange={(on) => set({ mirror: on })}
     />
   );
@@ -270,6 +282,11 @@ export function ImageTab({ config, set, rec, reset, info }: TabProps & { info: I
           <SwitchRow
             label={t.wbAuto}
             checked={wbAuto}
+            recommended={
+              rec?.camera_controls.white_balance_automatic === undefined
+                ? undefined
+                : rec.camera_controls.white_balance_automatic === 1
+            }
             onCheckedChange={(on) => {
               const temp = controls.white_balance_temperature;
               set({
@@ -322,7 +339,7 @@ interface GeneralTabProps extends TabProps {
 }
 
 export function GeneralTab(props: GeneralTabProps) {
-  const { config, set, reset, info, autostart, setAutostart, theme, setTheme, quit } = props;
+  const { config, set, rec, reset, info, autostart, setAutostart, theme, setTheme, quit } = props;
   const quality = config.output_height >= 1080 ? "1080" : "720";
 
   return (
@@ -338,7 +355,10 @@ export function GeneralTab(props: GeneralTabProps) {
 
       <Section title={t.sectionAppearance}>
         <div className="flex flex-col gap-2.5">
-          <Label className="text-sm">{t.theme}</Label>
+          <div className="flex min-h-5 items-center gap-1.5">
+            <Label className="text-sm">{t.theme}</Label>
+            {theme !== "system" && <ResetArrow onReset={() => setTheme("system")} />}
+          </div>
           <ToggleGroup
             type="single"
             variant="outline"
@@ -363,7 +383,12 @@ export function GeneralTab(props: GeneralTabProps) {
         </div>
       </Section>
 
-      <Section title={t.sectionWebcam}>
+      <Section
+        title={t.sectionWebcam}
+        onReset={
+          rec && config.camera !== rec.camera ? () => set({ camera: rec.camera }) : undefined
+        }
+      >
         <Select value={config.camera} onValueChange={(camera) => set({ camera })}>
           <SelectTrigger className="w-full">
             <SelectValue />
@@ -379,7 +404,14 @@ export function GeneralTab(props: GeneralTabProps) {
         </Select>
       </Section>
 
-      <Section title={t.sectionQuality}>
+      <Section
+        title={t.sectionQuality}
+        onReset={
+          rec && config.output_height !== rec.output_height
+            ? () => set({ output_width: rec.output_width, output_height: rec.output_height })
+            : undefined
+        }
+      >
         <div className="flex flex-col gap-2.5">
           <Select
             value={quality}
