@@ -68,6 +68,9 @@ const en = {
   seconds: "{v} s",
 
   imageHint: "Applied directly to the webcam, instantly.",
+  mirror: "Mirror image",
+  mirrorHint:
+    "Flips the image horizontally, like a mirror. Call apps usually mirror your own view only for you; with this on, everyone sees you mirrored.",
   wbAuto: "Automatic white balance",
   wbTemp: "Color temperature",
   wbTempHint: "Only with automatic white balance off. Lower = bluer.",
@@ -189,6 +192,9 @@ const pt: Strings = {
   seconds: "{v} s",
 
   imageHint: "Aplicados direto na webcam, na hora.",
+  mirror: "Espelhar imagem",
+  mirrorHint:
+    "Inverte a imagem na horizontal, como um espelho. Os apps de chamada costumam espelhar sua imagem só para você; com isto ligado, todos te veem espelhado.",
   wbAuto: "Balanço de branco automático",
   wbTemp: "Temperatura de cor",
   wbTempHint: "Só vale com o balanço de branco automático desligado. Menor = mais azulado.",
@@ -310,6 +316,9 @@ const es: Strings = {
   seconds: "{v} s",
 
   imageHint: "Se aplican directamente en la webcam, al instante.",
+  mirror: "Imagen en espejo",
+  mirrorHint:
+    "Invierte la imagen horizontalmente, como un espejo. Las aplicaciones de llamadas suelen reflejar tu imagen solo para ti; con esto activado, todos te ven reflejado.",
   wbAuto: "Balance de blancos automático",
   wbTemp: "Temperatura de color",
   wbTempHint: "Solo con el balance de blancos automático apagado. Menor = más azulado.",
@@ -430,6 +439,9 @@ const fr: Strings = {
   seconds: "{v} s",
 
   imageHint: "Appliqués directement à la webcam, instantanément.",
+  mirror: "Image miroir",
+  mirrorHint:
+    "Retourne l’image horizontalement, comme un miroir. Les applications d’appel inversent souvent votre image pour vous seul ; avec cette option, tout le monde vous voit inversé.",
   wbAuto: "Balance des blancs automatique",
   wbTemp: "Température de couleur",
   wbTempHint: "Uniquement avec la balance des blancs automatique désactivée. Plus bas = plus bleu.",
@@ -551,6 +563,9 @@ const de: Strings = {
   seconds: "{v} s",
 
   imageHint: "Werden direkt und sofort auf die Webcam angewendet.",
+  mirror: "Bild spiegeln",
+  mirrorHint:
+    "Spiegelt das Bild horizontal. Anruf-Apps spiegeln dein eigenes Bild meist nur für dich; ist dies an, sehen dich alle gespiegelt.",
   wbAuto: "Automatischer Weißabgleich",
   wbTemp: "Farbtemperatur",
   wbTempHint: "Nur bei ausgeschaltetem automatischem Weißabgleich. Niedriger = bläulicher.",
@@ -674,6 +689,9 @@ const it: Strings = {
   seconds: "{v} s",
 
   imageHint: "Applicate direttamente alla webcam, all’istante.",
+  mirror: "Immagine a specchio",
+  mirrorHint:
+    "Capovolge l’immagine in orizzontale, come uno specchio. Le app per chiamate di solito specchiano la tua immagine solo per te; con questa opzione, tutti ti vedono specchiato.",
   wbAuto: "Bilanciamento del bianco automatico",
   wbTemp: "Temperatura colore",
   wbTempHint:

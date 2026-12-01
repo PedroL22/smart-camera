@@ -9,6 +9,7 @@ export interface Config {
   camera: string;
   output_width: number;
   output_height: number;
+  mirror: boolean;
   framing: boolean;
   face_size: number;
   face_position: number;

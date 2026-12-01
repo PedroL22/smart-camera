@@ -48,6 +48,7 @@ DEFAULTS = {
     "output_device": "auto",  # "auto" = the "Smart Camera" loopback device
     "output_width": 1280,
     "output_height": 720,
+    "mirror": False,  # flip the output horizontally, like a mirror
     # Framing
     "framing": True,
     "face_size": 0.34,  # face height as a fraction of the output height (bigger = closer)
@@ -85,7 +86,7 @@ SECTIONS = {
         "min_zoom",
         "max_zoom",
     ),
-    "image": ("camera_controls",),
+    "image": ("mirror", "camera_controls"),
     "general": ("camera", "output_width", "output_height"),
 }
 
@@ -711,6 +712,8 @@ class Engine:
                             alpha, ma, (ow, oh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
                         )
                         out = compose(out, a, cfg["blur_strength"])
+                    if cfg["mirror"]:
+                        out = cv2.flip(out, 1)
                     vcam.send(out)
                     self.state = "on"
 

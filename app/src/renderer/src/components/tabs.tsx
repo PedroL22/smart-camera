@@ -242,10 +242,28 @@ export function ImageTab({ config, set, rec, reset, info }: TabProps & { info: I
     set({ camera_controls: patch });
   };
 
-  if (!wb && sliders.length === 0) return <Hint>{t.noControls}</Hint>;
+  const mirror = (
+    <SwitchRow
+      label={t.mirror}
+      hint={t.mirrorHint}
+      checked={config.mirror}
+      onCheckedChange={(on) => set({ mirror: on })}
+    />
+  );
+
+  if (!wb && sliders.length === 0) {
+    return (
+      <div className="flex flex-col gap-8">
+        <Section>{mirror}</Section>
+        <Hint>{t.noControls}</Hint>
+        <RecommendedButton onConfirm={reset} />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-8">
+      <Section>{mirror}</Section>
       <Section>
         <Hint>{t.imageHint}</Hint>
         {wb && (
