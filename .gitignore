@@ -1,0 +1,11 @@
+# Python
+engine/.venv/
+__pycache__/
+*.pyc
+
+# AI models (downloaded by scripts/install.sh)
+engine/models/
+
+# App
+app/node_modules/
+app/out/
