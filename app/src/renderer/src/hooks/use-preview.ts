@@ -1,59 +1,56 @@
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
-const RETRY_MS = 500;
-const ATTEMPTS = 40;
+const api = window.smartCamera;
 
 /**
- * Opens our own virtual camera with getUserMedia, exactly as a call app would.
- * The device only shows up while the engine writes to it, so this retries for a while.
+ * Draws the engine's preview frames on a canvas. They come straight from the engine, not from
+ * the virtual camera: v4l2loopback serves a single reader, and that has to be the call app.
+ * Asking for frames turns the webcam on, so it only happens while the page is visible.
  */
-export function usePreview(active: boolean, deviceName: string | null): MediaStream | null {
-  const [stream, setStream] = useState<MediaStream | null>(null);
+export function usePreview(active: boolean): [RefObject<HTMLCanvasElement | null>, boolean] {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [hasFrame, setHasFrame] = useState(false);
 
   useEffect(() => {
-    if (!active || !deviceName) return;
-    const run = { cancelled: false, stream: null as MediaStream | null, timer: 0 };
+    if (!active) return;
+    let decoding = false;
+    let closed = false;
 
-    const tryOpen = async (attempt: number) => {
-      if (run.cancelled || attempt >= ATTEMPTS) return;
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const device = devices.find((d) => d.kind === "videoinput" && d.label.includes(deviceName));
+    const draw = async (jpeg: Uint8Array<ArrayBuffer>) => {
+      if (decoding) return; // drop frames instead of falling behind
+      decoding = true;
       try {
-        if (!device) throw new Error("not listed yet");
-        const s = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            deviceId: { exact: device.deviceId },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
-            frameRate: { ideal: 30 },
-          },
-        });
-        if (run.cancelled) {
-          for (const track of s.getTracks()) track.stop();
-          return;
+        const bitmap = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }));
+        const el = canvas.current;
+        if (el && !closed) {
+          if (el.width !== bitmap.width) el.width = bitmap.width;
+          if (el.height !== bitmap.height) el.height = bitmap.height;
+          el.getContext("2d")?.drawImage(bitmap, 0, 0);
+          setHasFrame(true);
         }
-        run.stream = s;
-        // the engine restarted (new resolution, other webcam): open it again
-        s.getVideoTracks()[0]?.addEventListener("ended", () => {
-          run.stream = null;
-          setStream(null);
-          void tryOpen(0);
-        });
-        setStream(s);
-      } catch {
-        run.timer = window.setTimeout(() => void tryOpen(attempt + 1), RETRY_MS);
+        bitmap.close();
+      } finally {
+        decoding = false;
       }
     };
-    void tryOpen(0);
+    const off = api.onPreview((jpeg) => void draw(jpeg));
+
+    const update = () => {
+      const visible = document.visibilityState === "visible";
+      api.setPreview(visible);
+      if (!visible) setHasFrame(false);
+    };
+    update();
+    document.addEventListener("visibilitychange", update);
 
     return () => {
-      run.cancelled = true;
-      window.clearTimeout(run.timer);
-      for (const track of run.stream?.getTracks() ?? []) track.stop();
-      setStream(null);
+      closed = true;
+      off();
+      document.removeEventListener("visibilitychange", update);
+      api.setPreview(false);
+      setHasFrame(false);
     };
-  }, [active, deviceName]);
+  }, [active]);
 
-  return stream;
+  return [canvas, hasFrame];
 }

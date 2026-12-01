@@ -2,8 +2,10 @@
 
 Protocol: one JSON message per line.
   stdin:  {"type": "set", "patch": {...}} | {"type": "reset", "section": "blur"|...|"all"}
-          | {"type": "refresh"} | {"type": "quit"}
+          | {"type": "preview", "on": bool} | {"type": "refresh"} | {"type": "quit"}
   stdout: {"type": "config" | "info" | "status", ...}
+Preview frames go to the descriptor in SMART_CAMERA_PREVIEW_FD, each one as a 4-byte
+big-endian length followed by a JPEG.
 Everything else the process prints (logs, ffmpeg, ONNX Runtime) goes to stderr.
 """
 
@@ -13,6 +15,8 @@ import os
 import sys
 import threading
 import time
+
+import cv2
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -82,6 +86,7 @@ class Server:
                 "error": e.error,
                 "detail": e.detail,
                 "running": e.running,
+                "inUse": e.in_use,
                 **e.stats,
             }
         )
@@ -141,6 +146,8 @@ class Server:
                 self.background(self.restart)
                 self.background(self.send_info)
             self.send_config()
+        elif kind == "preview":
+            self.engine.set_preview(bool(msg.get("on")))
         elif kind == "refresh":
             self.send_config()
             self.send_status()
@@ -152,7 +159,7 @@ class Server:
         last = None
         while not self.quit.is_set():
             e = self.engine
-            cur = (e.state, e.error, e.running, tuple(sorted(e.stats.items())))
+            cur = (e.state, e.error, e.running, e.in_use, tuple(sorted(e.stats.items())))
             if cur != last:
                 last = cur
                 self.send_status()
@@ -164,10 +171,30 @@ class Server:
                     camera.log(f"could not save the config: {err}")
             time.sleep(0.25)
 
+    def previewer(self, fd):
+        seq = 0
+        with os.fdopen(fd, "wb") as pipe:
+            while not self.quit.is_set():
+                frame, seq = self.engine.next_preview(seq)
+                if frame is None:
+                    continue
+                small = cv2.resize(frame, (1280, 720)) if frame.shape[0] > 720 else frame
+                ok, jpeg = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 82])
+                if not ok:
+                    continue
+                try:
+                    pipe.write(len(jpeg).to_bytes(4, "big") + jpeg.tobytes())
+                    pipe.flush()
+                except OSError:
+                    return  # the app went away
+
     def run(self):
         self.send_config()
         self.background(self.send_info)
         self.background(self.ticker)
+        preview_fd = os.environ.get("SMART_CAMERA_PREVIEW_FD")
+        if preview_fd:
+            self.background(lambda: self.previewer(int(preview_fd)))
         self.apply_enabled()
 
         def reader():

@@ -11,7 +11,8 @@ Auto-framing and background blur for your webcam on Linux. Smart Camera follows 
 - **Background blur that keeps only you sharp.** Robust Video Matting runs on the GPU and cuts you out frame by frame. Only the silhouette that contains your face stays sharp: anyone walking behind you is blurred, and when nobody is in front of the camera, the whole image is blurred.
 - **Halo-free blur.** The background is blurred without you in it, so there's no dark outline around your hair and shoulders.
 - **Auto-framing.** YuNet finds your face and a critically damped spring moves the crop: it frames you instantly when it first sees you, follows smoothly, and ignores small movements so the image doesn't shake.
-- **Live preview.** The window shows exactly what call apps receive.
+- **On demand.** The webcam only turns on while an app is using the virtual camera or the preview is on screen. The rest of the time it stays off and the GPU can idle.
+- **Live preview.** The window shows exactly what call apps receive, and works alongside them.
 - **Every setting, live.** Blur strength, who stays sharp, zoom, framing speed and stability, and the webcam's own image controls (brightness, contrast, saturation, gain, white balance). Changes apply instantly and are saved.
 - **Runs in the background.** Closing the window keeps it in the system tray. It can open at login, and the camera comes back the way you left it.
 - **Follows your desktop.** Language (English, Português, Español, Français, Deutsch, Italiano) and light/dark theme are picked up automatically, including the KDE accent color.
@@ -48,14 +49,15 @@ smart-camera --quit
 ## How it works
 
 ```
-webcam ──ffmpeg (MJPEG→BGR)──► engine (Python) ──pyvirtualcam──► /dev/video20 "Smart Camera" ──► call apps
-                                 │  RVM matting (ONNX Runtime, CUDA)            │
-                                 │  YuNet faces (OpenCV)                        └──► preview in the app
-                                 ▲
-                     JSON lines over stdio
+webcam ──ffmpeg (MJPEG→BGR)──► engine (Python) ──pyvirtualcam──► /dev/video20 "Smart Camera" ──► call app
+                                 │  RVM matting (ONNX Runtime, CUDA)
+                                 │  YuNet faces (OpenCV)
                                  │
-                        app (Electron + React)
+                                 ├── JSON lines over stdio ──┐
+                                 └── preview frames (JPEG) ──┴──► app (Electron + React)
 ```
+
+v4l2loopback serves one reader at a time, so the preview comes straight from the engine and the virtual camera stays free for the call app. The module's reader events tell the engine when to open the webcam.
 
 - `engine/camera.py`: capture, matting, face detection, framing and compositing. Matting and face detection run on one thread while the previous frame is composed on another, and each frame travels with its own matte, so the blur never lags behind you.
 - `engine/server.py`: the bridge the app talks to, one JSON message per line.

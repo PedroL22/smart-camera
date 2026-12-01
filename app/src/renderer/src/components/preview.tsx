@@ -1,5 +1,4 @@
 import { CameraOff, LoaderCircle, TriangleAlert } from "lucide-react";
-import { useCallback } from "react";
 import type { Status } from "../../../shared/types";
 import { usePreview } from "@/hooks/use-preview";
 import { t } from "@/lib/i18n";
@@ -13,14 +12,7 @@ interface PreviewProps {
 }
 
 export function Preview({ status, enabled, engineAlive, deviceName }: PreviewProps) {
-  const live = enabled && engineAlive && status?.state === "on";
-  const stream = usePreview(live, deviceName);
-  const attach = useCallback(
-    (video: HTMLVideoElement | null) => {
-      if (video && video.srcObject !== stream) video.srcObject = stream;
-    },
-    [stream],
-  );
+  const [canvas, hasFrame] = usePreview(enabled && engineAlive);
 
   let overlay: { icon: React.ReactNode; title: string; hint?: string } | null = null;
   if (!engineAlive) {
@@ -41,7 +33,7 @@ export function Preview({ status, enabled, engineAlive, deviceName }: PreviewPro
       icon: <LoaderCircle className="size-8 animate-spin" />,
       title: statusText(status, deviceName),
     };
-  } else if (!stream) {
+  } else if (!hasFrame) {
     overlay = {
       icon: <LoaderCircle className="size-8 animate-spin" />,
       title: t.previewConnecting,
@@ -51,12 +43,9 @@ export function Preview({ status, enabled, engineAlive, deviceName }: PreviewPro
   return (
     <div className="relative flex min-h-0 flex-1 items-center justify-center [container-type:size]">
       <div className="relative aspect-video w-[min(100cqw,calc(100cqh*16/9))] overflow-hidden rounded-2xl bg-black shadow-lg ring-1 ring-border">
-        <video
-          ref={attach}
-          autoPlay
-          muted
-          playsInline
-          className="size-full object-cover"
+        <canvas
+          ref={canvas}
+          className="size-full object-contain"
           style={{ visibility: overlay ? "hidden" : "visible" }}
         />
         {overlay && (

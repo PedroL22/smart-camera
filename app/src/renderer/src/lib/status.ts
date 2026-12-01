@@ -13,7 +13,9 @@ export function statusText(status: Status | null, deviceName: string | null): st
     case "starting":
       return t.stateStarting;
     case "on":
-      return fmt(t.stateOn, { name: deviceName ?? t.appName });
+      return status.inUse ? fmt(t.stateOn, { name: deviceName ?? t.appName }) : t.statePreview;
+    case "idle":
+      return t.stateIdle;
     case "off":
       return t.stateOff;
   }

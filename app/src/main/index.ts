@@ -1,4 +1,4 @@
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import {
   createWriteStream,
   existsSync,
@@ -10,6 +10,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { Readable } from "node:stream";
 import {
   app,
   BrowserWindow,
@@ -36,6 +37,7 @@ import {
   type ThemePref,
 } from "../shared/types";
 import { type Appearance, readAppearance, watchAppearance } from "./appearance";
+import { watchMinimized } from "./kwin";
 
 // ---------------------------------------------------------------- paths
 
@@ -116,8 +118,23 @@ function applyLook(): void {
 
 // ---------------------------------------------------------------- engine
 
+/** Forwards the engine's preview frames (4-byte big-endian length + JPEG) to the window. */
+function readFrames(stream: Readable): void {
+  let pending = Buffer.alloc(0);
+  stream.on("error", () => {});
+  stream.on("data", (chunk: Buffer) => {
+    pending = Buffer.concat([pending, chunk]);
+    while (pending.length >= 4) {
+      const end = 4 + pending.readUInt32BE(0);
+      if (pending.length < end) return;
+      if (previewOn) win?.webContents.send("preview", pending.subarray(4, end));
+      pending = pending.subarray(end);
+    }
+  });
+}
+
 class Engine {
-  proc: ChildProcessWithoutNullStreams | null = null;
+  proc: ChildProcess | null = null;
   config: Config | null = null;
   info: Info | null = null;
   status: Status | null = null;
@@ -130,10 +147,14 @@ class Engine {
     mkdirSync(STATE_DIR, { recursive: true });
     const log = createWriteStream(join(STATE_DIR, "engine.log"), { flags: "a" });
     const proc = spawn(PYTHON, ["-I", join(ENGINE_DIR, "server.py")], {
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe", "pipe"], // 3 carries the preview frames
+      env: { ...process.env, SMART_CAMERA_PREVIEW_FD: "3" },
     });
     this.proc = proc;
+    proc.stdin.on("error", () => {}); // the exit handler deals with a dead engine
     proc.stderr.pipe(log);
+    const frames = proc.stdio[3];
+    if (frames instanceof Readable) readFrames(frames);
     proc.on("error", (err) => log.write(`could not start the engine: ${err.message}\n`));
     createInterface({ input: proc.stdout }).on("line", (line) => this.onLine(line));
     proc.on("exit", (code) => {
@@ -145,6 +166,7 @@ class Engine {
       setTimeout(() => this.start(), Math.min(30_000, 1000 * 2 ** this.failures));
     });
     this.setAlive(true);
+    this.send({ type: "preview", on: previewOn });
     // a run that lasts a minute resets the backoff
     if (this.healthyTimer) clearTimeout(this.healthyTimer);
     this.healthyTimer = setTimeout(() => (this.failures = 0), 60_000);
@@ -178,7 +200,7 @@ class Engine {
   }
 
   send(command: EngineCommand): void {
-    this.proc?.stdin.write(`${JSON.stringify(command)}\n`);
+    this.proc?.stdin?.write(`${JSON.stringify(command)}\n`);
   }
 
   setEnabled(enabled: boolean): void {
@@ -217,7 +239,23 @@ function broadcast(event: AppEvent): void {
   win?.webContents.send("event", event);
 }
 
+// The webcam runs while the preview is wanted, so this must go off whenever nobody can see it.
+let pageWantsPreview = false;
+let previewOn = false;
+let kwinMinimized = false;
+let stopWatchingMinimized: (() => void) | null = null;
+
+function updatePreview(): void {
+  const on =
+    pageWantsPreview && win !== null && win.isVisible() && !win.isMinimized() && !kwinMinimized;
+  if (on === previewOn) return;
+  previewOn = on;
+  engine.send({ type: "preview", on });
+}
+
 function showWindow(): BrowserWindow {
+  // a Wayland client can't unminimize itself, so build the window again
+  if (kwinMinimized) win?.destroy();
   if (win) {
     win.show();
     win.focus();
@@ -246,9 +284,25 @@ function showWindow(): BrowserWindow {
   win.on("close", () => {
     if (!quitting && !trayHintShown()) showTrayHint();
   });
+  stopWatchingMinimized = watchMinimized(t.appName, (minimized) => {
+    kwinMinimized = minimized;
+    updatePreview();
+  });
   win.on("closed", () => {
     win = null;
+    stopWatchingMinimized?.();
+    kwinMinimized = false;
+    pageWantsPreview = false;
+    updatePreview();
   });
+  win.webContents.on("render-process-gone", () => {
+    pageWantsPreview = false;
+    updatePreview();
+  });
+  win.on("show", updatePreview);
+  win.on("hide", updatePreview);
+  win.on("minimize", updatePreview);
+  win.on("restore", updatePreview);
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL);
   else void win.loadFile(join(import.meta.dirname, "../renderer/index.html"));
   return win;
@@ -346,6 +400,7 @@ async function quit(): Promise<void> {
   if (quitting) return;
   quitting = true;
   stopWatchingAppearance?.();
+  stopWatchingMinimized?.();
   win?.destroy();
   tray?.destroy();
   await engine.stop();
@@ -426,6 +481,10 @@ ipcMain.on("theme:set", (_event, theme: unknown) => {
   saveUi({ theme });
   applyLook();
 });
+ipcMain.on("preview:set", (_event, on: boolean) => {
+  pageWantsPreview = on;
+  updatePreview();
+});
 ipcMain.on("app:quit", () => void quit());
 
 async function main(): Promise<void> {
@@ -443,15 +502,15 @@ async function main(): Promise<void> {
     applyLook();
   });
 
-  // the preview reads our own virtual camera; nothing else may use media
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) =>
-    callback(permission === "media"),
+  // the page needs no camera, microphone or any other permission
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) =>
+    callback(false),
   );
-  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === "media");
+  session.defaultSession.setPermissionCheckHandler(() => false);
 
   tray = new Tray(nativeImage.createFromPath(join(RESOURCES, "tray-off.png")));
   tray.on("click", () => {
-    if (win?.isVisible()) win.close();
+    if (win?.isVisible() && !kwinMinimized) win.close();
     else showWindow();
   });
   updateTray();

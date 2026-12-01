@@ -6,10 +6,13 @@ spring and writes the result to a v4l2loopback virtual camera that any call app 
 """
 
 import copy
+import fcntl
 import glob
 import json
 import os
 import re
+import select
+import struct
 import subprocess
 import threading
 import time
@@ -536,11 +539,68 @@ def apply_controls(dev, controls):
         subprocess.run(["v4l2-ctl", "-d", dev, "-c", arg], capture_output=True, check=False)
 
 
+class ReaderWatch:
+    """Tells whether a program is streaming from the virtual camera.
+
+    v4l2loopback announces it with a private event; just opening or querying the device
+    doesn't count. Without the event (older module) it reports a reader all the time, so
+    the camera simply stays on.
+    """
+
+    EVENT = 0x08000000 + 0x08E00000 + 1  # V4L2_EVENT_PRI_CLIENT_USAGE
+    SUBSCRIBE = 0x4020565A  # VIDIOC_SUBSCRIBE_EVENT
+    DEQUEUE = 0x80885659  # VIDIOC_DQEVENT
+    SEND_INITIAL = 1
+
+    def __init__(self, device, on_change):
+        self.active = False
+        self.on_change = on_change
+        self.closing = threading.Event()
+        self.thread = None
+        self.fd = os.open(device, os.O_RDWR | os.O_NONBLOCK)
+        try:
+            sub = struct.pack("8I", self.EVENT, 0, self.SEND_INITIAL, 0, 0, 0, 0, 0)
+            fcntl.ioctl(self.fd, self.SUBSCRIBE, sub)
+        except OSError as e:
+            log(f"v4l2loopback has no reader events ({e}); the camera stays on")
+            self.active = True
+            return
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+
+    def _loop(self):
+        poll = select.poll()
+        poll.register(self.fd, select.POLLPRI)
+        while not self.closing.is_set():
+            # only POLLPRI matters; POLLERR is always reported for a non-streaming descriptor
+            if not any(mask & select.POLLPRI for _, mask in poll.poll(500)):
+                self.closing.wait(0.1)
+                continue
+            event = bytearray(136)
+            try:
+                fcntl.ioctl(self.fd, self.DEQUEUE, event)
+            except OSError:
+                continue
+            self.active = struct.unpack_from("I", event, 8)[0] > 0
+            self.on_change()
+
+    def close(self):
+        self.closing.set()
+        if self.thread is not None:
+            self.thread.join(2)
+        os.close(self.fd)
+
+
 # ---------------------------------------------------------------- engine
+
+# seconds the webcam stays on after its last use, so a call app that reopens the camera
+# (changing resolution, leaving the lobby) doesn't make it blink
+IDLE_GRACE = 3.0
 
 
 class Engine:
-    """Turns the camera on and off without restarting the process.
+    """Keeps the virtual camera available and opens the webcam only while it's used:
+    a program is reading the virtual camera, or the preview is on screen.
 
     `cfg` is shared with the UI bridge: blur and framing read it every frame, so a
     changed setting applies immediately. Camera and resolution need restart().
@@ -550,11 +610,17 @@ class Engine:
         self.cfg = cfg
         self.thread = None
         self.stop_ev = threading.Event()
-        self.state = "off"  # off | starting | on | waiting | error
+        self.state = "off"  # off | idle | starting | on | waiting | error
         self.error = None  # error code while state == "error"
         self.detail = ""
         self.stats = {"fps": 0.0, "face": False, "zoom": 1.0}
         self.camera_dev = None
+        self.in_use = False  # a program is reading the virtual camera
+        self.preview = False  # the preview is on screen
+        self.wake = threading.Event()
+        self.preview_cond = threading.Condition()
+        self.preview_frame = None
+        self.preview_seq = 0
         self._matting = None
         self._mlock = threading.Lock()
 
@@ -572,10 +638,26 @@ class Engine:
 
     def stop(self):
         self.stop_ev.set()
+        self.wake.set()
         if self.thread is not None:
             self.thread.join(5)
         self.thread = None
         self.state, self.error, self.detail = "off", None, ""
+
+    def set_preview(self, on):
+        self.preview = on
+        self.wake.set()
+
+    def next_preview(self, last_seq, timeout=0.5):
+        """Waits for a frame newer than last_seq; returns (frame or None, seq)."""
+        with self.preview_cond:
+            self.preview_cond.wait_for(lambda: self.preview_seq != last_seq, timeout)
+            if self.preview_seq == last_seq:
+                return None, last_seq
+            return self.preview_frame, self.preview_seq
+
+    def _wanted(self):
+        return self.in_use or self.preview
 
     def set_controls(self):
         dev = self.camera_dev
@@ -610,13 +692,56 @@ class Engine:
 
     def _loop(self, stop):
         cfg = self.cfg
-        dev = find_camera(cfg)
         out_dev = find_output(cfg)
+        ow, oh, fps = cfg["output_width"], cfg["output_height"], cfg["fps"]
+        # shown to call apps while the webcam warms up, never a camera image
+        blank = np.full((oh, ow, 3), 16, np.uint8)
+        try:
+            vcam = pyvirtualcam.Camera(ow, oh, fps, device=out_dev, fmt=pyvirtualcam.PixelFormat.BGR)
+        except RuntimeError as e:
+            raise EngineError("virtual_camera_busy", str(e)) from e
+        with vcam:
+            vcam.send(blank)  # call apps only list the device once something was written to it
+            watch = ReaderWatch(out_dev, self.wake.set)
+
+            def update_use():
+                self.in_use = watch.active
+
+            try:
+                while not stop.is_set():
+                    update_use()
+                    if not self._wanted():
+                        self.state, self.error, self.detail = "idle", None, ""
+                        self.stats = {"fps": 0.0, "face": False, "zoom": 1.0}
+                        self.wake.wait(1.0)
+                        self.wake.clear()
+                        continue
+                    self.state, self.error, self.detail = "starting", None, ""
+                    try:
+                        self._session(stop, vcam, blank, update_use)
+                    except EngineError as e:
+                        log(f"error: {e.code} {e}")
+                        self.state, self.error, self.detail = "error", e.code, str(e)
+                        stop.wait(3)  # still wanted: try again
+                    finally:
+                        self.camera_dev = None
+                        # push the last camera frames out of the device's buffers
+                        for _ in range(16):
+                            vcam.send(blank)
+            finally:
+                watch.close()
+                self.in_use = False
+
+    def _session(self, stop, vcam, blank, update_use):
+        """Runs the webcam until it's no longer wanted."""
+        cfg = self.cfg
+        dev = find_camera(cfg)
         fw, fh, fps = cfg["capture_width"], cfg["capture_height"], cfg["fps"]
         ow, oh = cfg["output_width"], cfg["output_height"]
         seg_scale = cfg["seg_width"] / fw
-        log(f"starting: {os.path.basename(dev)} {fw}x{fh}@{fps} -> {out_dev} {ow}x{oh}")
+        log(f"webcam on: {os.path.basename(dev)} {fw}x{fh}@{fps} -> {vcam.device} {ow}x{oh}")
         self.camera_dev = dev
+        end = threading.Event()
 
         # load the matting model before opening the camera: no frame leaves unblurred
         if cfg["blur"]:
@@ -637,10 +762,11 @@ class Engine:
             seq = 0
             controls_done = False
             blur_on = cfg["blur"]
-            while not stop.is_set():
-                frame, seq = cap.get(seq, 0.5)
-                if frame is None:
-                    continue
+            while not end.is_set():
+                frame, new_seq = cap.get(seq, 0.5)
+                if frame is None or new_seq == seq:
+                    continue  # the webcam stalled: never repeat an old frame
+                seq = new_seq
                 if not controls_done:
                     apply_controls(dev, cfg["camera_controls"])
                     controls_done = True
@@ -673,70 +799,77 @@ class Engine:
 
         worker = threading.Thread(target=analyzer, daemon=True)
         try:
-            try:
-                vcam = pyvirtualcam.Camera(ow, oh, fps, device=out_dev, fmt=pyvirtualcam.PixelFormat.BGR)
-            except RuntimeError as e:
-                raise EngineError("virtual_camera_busy", str(e)) from e
-            with vcam:
-                worker.start()
-                last_t = last_frame = time.monotonic()
-                stats_t, nframes, tsum = last_t, 0, 0.0
-                ch = fh
-                while not stop.is_set():
-                    with slot_cond:
-                        slot_cond.wait_for(lambda: slot["item"] is not None or stop.is_set(), 0.5)
-                        item, slot["item"] = slot["item"], None
-                    now = time.monotonic()
-                    if item is None:
-                        if now - last_frame > 4:
-                            self.state = "waiting"
-                        continue
-                    last_frame = now
-                    frame, alpha, faces, person_box, t_cap = item
-                    t0 = now
-                    dt, last_t = min(t0 - last_t, 0.2), t0
+            worker.start()
+            last_t = last_frame = last_wanted = time.monotonic()
+            stats_t, nframes, tsum = last_t, 0, 0.0
+            ch = fh
+            while not stop.is_set():
+                with slot_cond:
+                    slot_cond.wait_for(lambda: slot["item"] is not None or stop.is_set(), 0.5)
+                    item, slot["item"] = slot["item"], None
+                now = time.monotonic()
+                update_use()
+                if self._wanted():
+                    last_wanted = now
+                elif now - last_wanted > IDLE_GRACE:
+                    break
+                if item is None:
+                    if self.state != "on" or now - last_frame > 1:
+                        vcam.send(blank)  # keeps call apps from timing out
+                    if now - last_frame > 4:
+                        self.state = "waiting"
+                    continue
+                last_frame = now
+                frame, alpha, faces, person_box, t_cap = item
+                t0 = now
+                dt, last_t = min(t0 - last_t, 0.2), t0
 
-                    if cfg["framing"]:
-                        x0, y0, cw, ch = framer.update(faces, person_box, t_cap, dt)
-                    else:
-                        framer.reset()
-                        x0, y0, cw, ch = 0.0, 0.0, float(fw), float(fh)
-                    s = ow / cw
-                    m = np.float32([[s, 0, -x0 * s], [0, s, -y0 * s]])
-                    out = cv2.warpAffine(
-                        frame, m, (ow, oh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
+                if cfg["framing"]:
+                    x0, y0, cw, ch = framer.update(faces, person_box, t_cap, dt)
+                else:
+                    framer.reset()
+                    x0, y0, cw, ch = 0.0, 0.0, float(fw), float(fh)
+                s = ow / cw
+                m = np.float32([[s, 0, -x0 * s], [0, s, -y0 * s]])
+                out = cv2.warpAffine(
+                    frame, m, (ow, oh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
+                )
+                if alpha is not None:
+                    ma = np.float32([[s / seg_scale, 0, -x0 * s], [0, s / seg_scale, -y0 * s]])
+                    a = cv2.warpAffine(
+                        alpha, ma, (ow, oh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
                     )
-                    if alpha is not None:
-                        ma = np.float32([[s / seg_scale, 0, -x0 * s], [0, s / seg_scale, -y0 * s]])
-                        a = cv2.warpAffine(
-                            alpha, ma, (ow, oh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
-                        )
-                        out = compose(out, a, cfg["blur_strength"])
-                    if cfg["mirror"]:
-                        out = cv2.flip(out, 1)
-                    vcam.send(out)
-                    self.state = "on"
+                    out = compose(out, a, cfg["blur_strength"])
+                if cfg["mirror"]:
+                    out = cv2.flip(out, 1)
+                vcam.send(out)
+                if self.preview:
+                    with self.preview_cond:
+                        self.preview_frame = out
+                        self.preview_seq += 1
+                        self.preview_cond.notify_all()
+                self.state = "on"
 
-                    nframes += 1
-                    tsum += time.monotonic() - t0
-                    if t0 - stats_t >= 1:
-                        fps_now = nframes / (t0 - stats_t)
-                        self.stats = {
-                            "fps": round(fps_now, 1),
-                            "face": bool(faces),
-                            "zoom": round(fh / ch, 2),
-                        }
-                        if int(t0) % 10 == 0:
-                            log(
-                                f"{fps_now:.1f} fps | analysis {analyze_ms[0]:.1f} ms, "
-                                f"compose {1000 * tsum / max(nframes, 1):.1f} ms | "
-                                f"face={'yes' if faces else 'no'}, zoom={fh / ch:.2f}x"
-                            )
-                        stats_t, nframes, tsum = t0, 0, 0.0
+                nframes += 1
+                tsum += time.monotonic() - t0
+                if t0 - stats_t >= 1:
+                    fps_now = nframes / (t0 - stats_t)
+                    self.stats = {
+                        "fps": round(fps_now, 1),
+                        "face": bool(faces),
+                        "zoom": round(fh / ch, 2),
+                    }
+                    if int(t0) % 10 == 0:
+                        log(
+                            f"{fps_now:.1f} fps | analysis {analyze_ms[0]:.1f} ms, "
+                            f"compose {1000 * tsum / max(nframes, 1):.1f} ms | "
+                            f"face={'yes' if faces else 'no'}, zoom={fh / ch:.2f}x"
+                        )
+                    stats_t, nframes, tsum = t0, 0, 0.0
         finally:
-            stop.set()
+            end.set()
             cap.stop()
             if worker.is_alive():
                 worker.join(2)
             pool.shutdown(wait=False)
-            log("stopped")
+            log("webcam off")

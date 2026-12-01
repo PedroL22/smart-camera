@@ -2,7 +2,7 @@
 
 import type { Language } from "./i18n";
 
-export type EngineState = "off" | "starting" | "on" | "waiting" | "error";
+export type EngineState = "off" | "idle" | "starting" | "on" | "waiting" | "error";
 
 export interface Config {
   enabled: boolean;
@@ -61,6 +61,8 @@ export interface Status {
   error: ErrorCode | null;
   detail: string;
   running: boolean;
+  /** a program is reading the virtual camera */
+  inUse: boolean;
   fps: number;
   face: boolean;
   zoom: number;
@@ -110,6 +112,7 @@ export interface Boot {
 export type EngineCommand =
   | { type: "set"; patch: ConfigPatch }
   | { type: "reset"; section: ResetSection }
+  | { type: "preview"; on: boolean }
   | { type: "refresh" }
   | { type: "quit" };
 
@@ -120,5 +123,9 @@ export interface SmartCameraApi {
   send(command: EngineCommand): void;
   setAutostart(enabled: boolean): Promise<boolean>;
   quit(): void;
+  /** asks for preview frames; the webcam turns on while they are wanted */
+  setPreview(on: boolean): void;
+  /** JPEG frames, only while the preview is on */
+  onPreview(listener: (jpeg: Uint8Array<ArrayBuffer>) => void): () => void;
   onEvent(listener: (event: AppEvent) => void): () => void;
 }
