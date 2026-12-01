@@ -97,6 +97,7 @@ function loadTheme(): ThemePref {
 
 let themePref = loadTheme();
 let appearance: Appearance = { dark: null, accent: null };
+let stopWatchingAppearance: (() => void) | null = null;
 const gtkDark = nativeTheme.shouldUseDarkColors; // Chromium's guess, before we override it
 
 function currentLook(): Look {
@@ -344,6 +345,7 @@ function setAutostart(enabled: boolean): boolean {
 async function quit(): Promise<void> {
   if (quitting) return;
   quitting = true;
+  stopWatchingAppearance?.();
   win?.destroy();
   tray?.destroy();
   await engine.stop();
@@ -436,7 +438,7 @@ async function main(): Promise<void> {
   t = strings(language);
   appearance = await readAppearance();
   nativeTheme.themeSource = currentLook().dark ? "dark" : "light";
-  watchAppearance((a) => {
+  stopWatchingAppearance = watchAppearance((a) => {
     appearance = a;
     applyLook();
   });
