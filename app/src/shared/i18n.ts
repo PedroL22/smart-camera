@@ -104,8 +104,6 @@ const en = {
   sectionApp: "App",
   closeHint: "Closing the window keeps Smart Camera running in the system tray.",
   quit: "Quit Smart Camera",
-  disclaimer:
-    "Tested only on CachyOS with KDE Plasma (Wayland) and an NVIDIA GPU. Other distributions, desktops and GPUs have not been tested.",
 
   trayOpen: "Open",
   trayCamera: "Camera on",
@@ -223,8 +221,6 @@ const pt: Strings = {
   sectionApp: "Programa",
   closeHint: "Fechar a janela deixa o Smart Camera rodando na bandeja.",
   quit: "Fechar o Smart Camera",
-  disclaimer:
-    "Testado apenas no CachyOS com KDE Plasma (Wayland) e placa de vídeo NVIDIA. Outras distribuições, ambientes e placas não foram testados.",
 
   trayOpen: "Abrir",
   trayCamera: "Câmera ligada",
@@ -341,8 +337,6 @@ const es: Strings = {
   sectionApp: "Aplicación",
   closeHint: "Cerrar la ventana deja Smart Camera funcionando en la bandeja del sistema.",
   quit: "Salir de Smart Camera",
-  disclaimer:
-    "Probado solo en CachyOS con KDE Plasma (Wayland) y una GPU NVIDIA. Otras distribuciones, escritorios y GPU no se han probado.",
 
   trayOpen: "Abrir",
   trayCamera: "Cámara encendida",
@@ -459,8 +453,6 @@ const fr: Strings = {
   sectionApp: "Application",
   closeHint: "Fermer la fenêtre laisse Smart Camera tourner dans la zone de notification.",
   quit: "Quitter Smart Camera",
-  disclaimer:
-    "Testé uniquement sur CachyOS avec KDE Plasma (Wayland) et un GPU NVIDIA. Les autres distributions, bureaux et GPU n’ont pas été testés.",
 
   trayOpen: "Ouvrir",
   trayCamera: "Caméra allumée",
@@ -576,8 +568,6 @@ const de: Strings = {
   sectionApp: "App",
   closeHint: "Wenn du das Fenster schließt, läuft Smart Camera im Systembereich weiter.",
   quit: "Smart Camera beenden",
-  disclaimer:
-    "Nur unter CachyOS mit KDE Plasma (Wayland) und einer NVIDIA-GPU getestet. Andere Distributionen, Desktops und GPUs wurden nicht getestet.",
 
   trayOpen: "Öffnen",
   trayCamera: "Kamera an",
@@ -697,8 +687,6 @@ const it: Strings = {
   sectionApp: "App",
   closeHint: "Chiudendo la finestra, Smart Camera continua a funzionare nell’area di notifica.",
   quit: "Esci da Smart Camera",
-  disclaimer:
-    "Testato solo su CachyOS con KDE Plasma (Wayland) e una GPU NVIDIA. Altre distribuzioni, desktop e GPU non sono stati testati.",
 
   trayOpen: "Apri",
   trayCamera: "Fotocamera accesa",

@@ -1,4 +1,4 @@
-import { Monitor, Moon, Power, RotateCcw, Sun, TriangleAlert } from "lucide-react";
+import { Monitor, Moon, Power, RotateCcw, Sun } from "lucide-react";
 import {
   type CameraControl,
   type Config,
@@ -7,7 +7,6 @@ import {
   isThemePref,
   type ThemePref,
 } from "../../../shared/types";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -406,10 +405,6 @@ export function GeneralTab(props: GeneralTabProps) {
           <Power />
           {t.quit}
         </Button>
-        <Alert>
-          <TriangleAlert />
-          <AlertDescription>{t.disclaimer}</AlertDescription>
-        </Alert>
       </Section>
     </div>
   );
